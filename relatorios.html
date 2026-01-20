@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CRM | Dashboard Analítico</title>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <style>
+        :root { --primary: #00ff88; --bg: #0a0a0a; --card-bg: #141414; --text: #e0e0e0; }
+        body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 20px; }
+        
+        .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #333; padding-bottom: 20px; }
+        .controls { background: var(--card-bg); padding: 20px; border-radius: 12px; border: 1px solid #222; display: flex; gap: 20px; align-items: flex-end; }
+        
+        select, input { padding: 10px; background: #222; color: #fff; border: 1px solid #444; border-radius: 6px; color-scheme: dark; min-width: 150px; }
+        .chart-container { background: var(--card-bg); padding: 20px; border-radius: 12px; border: 1px solid #222; margin-top: 20px; height: 500px; }
+        
+        .btn { padding: 10px 20px; border-radius: 6px; border: none; cursor: pointer; font-weight: bold; background: var(--primary); color: #000; }
+        .kpi-card { background: #111; border-left: 3px solid var(--primary); padding: 15px; flex: 1; border-radius: 6px; margin-top: 20px; }
+    </style>
+</head>
+<body>
+
+<div id="printArea">
+    <div class="top-bar">
+        <h2 style="margin:0">DASHBOARD <span>ANALÍTICO</span></h2>
+        <div data-html2canvas-ignore="true">
+            <button class="btn" onclick="baixarPDF()">📥 Baixar PDF</button>
+            <a href="javascript:window.close()" style="color:#fff; margin-left:15px">Fechar</a>
+        </div>
+    </div>
+
+    <div class="controls" data-html2canvas-ignore="true">
+        <div><label style="display:block; color:var(--primary); font-size:0.8rem">MÊS</label><input type="month" id="filtroMes" onchange="processar()"></div>
+        <div><label style="display:block; color:var(--primary); font-size:0.8rem">TIPO GRÁFICO</label>
+            <select id="tipoGrafico" onchange="processar()">
+                <option value="bar">📊 Barras (Comparativo)</option>
+                <option value="line">📈 Linhas (Tendência Tempo)</option>
+                <option value="pie">🍕 Pizza (Proporção)</option>
+                <option value="histogram">📶 Histograma (Vol. Diário)</option>
+            </select>
+        </div>
+    </div>
+
+    <div style="display:flex; gap:15px" id="kpiContainer"></div>
+
+    <div class="chart-container"><canvas id="meuGrafico"></canvas></div>
+</div>
+
+<script>
+// --- COLE SUAS CREDENCIAIS AQUI ---
+const firebaseConfig = { apiKey: "SUA_API_KEY", authDomain: "SEU_DOMINIO", projectId: "SEU_PROJECT_ID" };
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
+let todos = [];
+let chart = null;
+
+db.collection("crm_clientes").onSnapshot(snap => {
+    todos = [];
+    snap.forEach(doc => todos.push(doc.data()));
+    if(!document.getElementById("filtroMes").value) document.getElementById("filtroMes").value = new Date().toISOString().slice(0, 7);
+    processar();
+});
+
+function processar() {
+    const mes = document.getElementById("filtroMes").value;
+    const tipo = document.getElementById("tipoGrafico").value;
+    const dadosMes = todos.filter(d => d.dataAbertura && d.dataAbertura.startsWith(mes));
+    
+    // KPI
+    document.getElementById("kpiContainer").innerHTML = `
+        <div class="kpi-card"><h4>TOTAL</h4><h2>${dadosMes.length}</h2></div>
+        <div class="kpi-card" style="border-color:#00ccff"><h4>FINALIZADOS</h4><h2>${dadosMes.filter(d=>d.status==="Respondido/Finalizado").length}</h2></div>
+    `;
+
+    // Dados Gráfico
+    let labels = [], data = [], title = "";
+    if (tipo === 'line' || tipo === 'histogram') {
+        const dias = {};
+        const lastDay = new Date(mes.split('-')[0], mes.split('-')[1], 0).getDate();
+        for(let i=1; i<=lastDay; i++) dias[`${mes}-${String(i).padStart(2,'0')}`] = 0;
+        dadosMes.forEach(d => { if(dias[d.dataAbertura] !== undefined) dias[d.dataAbertura]++ });
+        labels = Object.keys(dias).map(d => d.split('-')[2]); 
+        data = Object.values(dias);
+        title = "Volume Diário";
+    } else {
+        const areas = {};
+        dadosMes.forEach(d => { areas[d.area||"S/A"] = (areas[d.area||"S/A"]||0)+1 });
+        const sorted = Object.entries(areas).sort((a,b)=>b[1]-a[1]);
+        labels = sorted.map(i=>i[0]); data = sorted.map(i=>i[1]);
+        title = "Volume por Área";
+    }
+
+    renderChart(tipo === 'histogram' ? 'bar' : tipo, labels, data, title);
+}
+
+function renderChart(type, lbl, dat, tit) {
+    const ctx = document.getElementById('meuGrafico').getContext('2d');
+    if(chart) chart.destroy();
+    chart = new Chart(ctx, {
+        type: type,
+        data: {
+            labels: lbl,
+            datasets: [{
+                label: tit,
+                data: dat,
+                backgroundColor: ['#00ff88','#00ccff','#ff4444','#ffcc00','#9966ff'],
+                borderColor: '#fff',
+                borderWidth: 1,
+                tension: 0.3,
+                fill: type==='line'
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: type==='pie', labels:{color:'#ccc'} }, title: {display:true, text:tit.toUpperCase(), color:'#fff'} },
+            scales: type!=='pie' ? { y:{ticks:{color:'#ccc'}, grid:{color:'#333'}}, x:{ticks:{color:'#ccc'}, grid:{display:false}} } : {}
+        }
+    });
+}
+
+function baixarPDF() {
+    const opt = { margin: 5, filename: 'Dashboard.pdf', image: { type: 'jpeg', quality: 0.98 }, html2canvas: { scale: 2, backgroundColor: '#0a0a0a' }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' } };
+    html2pdf().set(opt).from(document.getElementById('printArea')).save();
+}
+</script>
+</body>
+</html>

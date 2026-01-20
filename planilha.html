@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CRM | Relatórios</title>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+    <style>
+        :root { --primary: #00ff88; --bg: #0a0a0a; --card-bg: #141414; --text: #e0e0e0; --sidebar-width: 250px; }
+        body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', Roboto, sans-serif; margin: 0; display: flex; min-height: 100vh; }
+        
+        header { position: fixed; top: 0; left: 0; width: var(--sidebar-width); height: 80px; background: #000; border-right: 1px solid #222; display: flex; align-items: center; justify-content: center; z-index: 1001; font-weight: 800; color: #fff; }
+        nav { position: fixed; top: 80px; left: 0; width: var(--sidebar-width); height: 100%; background: #050505; border-right: 1px solid #222; display: flex; flex-direction: column; padding-top: 20px; z-index: 1000; }
+        nav a { text-decoration: none; color: #777; padding: 18px 25px; font-size: 0.95rem; font-weight: 600; display: flex; align-items: center; gap: 15px; transition: 0.3s; border-left: 3px solid transparent; }
+        nav a:hover, nav a.active { color: #fff; background: linear-gradient(90deg, rgba(0,255,136,0.05) 0%, transparent 100%); padding-left: 35px; border-left-color: var(--primary); }
+        nav a i { font-style: normal; font-size: 1.1rem; }
+        
+        .container { margin-left: var(--sidebar-width); width: calc(100% - var(--sidebar-width)); padding: 40px 50px; }
+        .card { background: var(--card-bg); padding: 30px; border-radius: 12px; border: 1px solid #222; margin-bottom: 20px; }
+        
+        input[type="month"] { width: 100%; padding: 12px; background: #1f1f1f; color: #fff; border: 1px solid #333; border-radius: 8px; color-scheme: dark; }
+
+        .ranking-list { list-style: none; padding: 0; margin-top: 20px; }
+        .ranking-item { padding: 15px; border-bottom: 1px solid #333; }
+        .ranking-bar { height: 6px; background: #333; border-radius: 3px; margin-top: 8px; width: 100%; overflow: hidden; }
+        .ranking-fill { height: 100%; background: var(--primary); border-radius: 3px; }
+    </style>
+</head>
+<body>
+
+<header>CRM MASTER</header>
+<nav>
+    <a href="controle de clientes.HTML" class="active"><i>➕</i> Novo Cliente</a>
+    <a href="historico.html"><i>🔍</i> Histórico</a>
+    <a href="planilha.html"><i>📊</i> Relatórios</a>
+    <a href="relatorio em grafico.html" target="_blank" style="margin-top:10px; border-top:1px solid #222"><i>📋</i> Abrir Planilha ↗</a>
+    <a href="relatorios.html" target="_blank" style="margin-top:10px; border-top:1px solid #222"><i>📈</i> Abrir Gráfico ↗</a>
+</nav>
+
+<div class="container">
+    <h2 style="color:#fff; font-weight:300; border-bottom:1px solid #222; padding-bottom:15px">Relatório de Motivos e Volume</h2>
+
+    <div class="card">
+        <label style="color:var(--primary); font-weight:bold; display:block; margin-bottom:10px">Selecione o Mês</label>
+        <input type="month" id="filtroMes" onchange="gerarRelatorio()">
+    </div>
+
+    <div class="card" id="painelResultados" style="display:none">
+        <h3 style="margin-top:0">Ranking: Principais Motivos / Áreas</h3>
+        <ul class="ranking-list" id="listaRanking"></ul>
+        
+        <div style="margin-top: 20px; display:flex; gap:30px">
+            <div><small style="color:#777">TOTAL</small><br><span style="font-size:1.5rem; font-weight:bold" id="totalMes">0</span></div>
+            <div><small style="color:#777">MAIOR OFENSOR</small><br><span style="font-size:1.5rem; font-weight:bold; color:#ff4444" id="maiorOfensor">--</span></div>
+        </div>
+    </div>
+</div>
+
+<script>
+// --- COLE SUAS CREDENCIAIS AQUI ---
+const firebaseConfig = { apiKey: "SUA_API_KEY", authDomain: "SEU_DOMINIO", projectId: "SEU_PROJECT_ID" };
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
+let dados = [];
+db.collection("crm_clientes").onSnapshot(snap => {
+    dados = [];
+    snap.forEach(d => dados.push(d.data()));
+    if(document.getElementById("filtroMes").value) gerarRelatorio();
+});
+
+function gerarRelatorio() {
+    const mes = document.getElementById("filtroMes").value;
+    if(!mes) return;
+
+    const filtrados = dados.filter(d => d.dataAbertura && d.dataAbertura.startsWith(mes));
+    
+    // Contagem por Área (Motivo)
+    const contagem = {};
+    filtrados.forEach(d => {
+        const area = d.area ? d.area.toUpperCase() : "OUTROS";
+        contagem[area] = (contagem[area] || 0) + 1;
+    });
+
+    const ordenado = Object.entries(contagem).sort((a,b) => b[1] - a[1]);
+    const lista = document.getElementById("listaRanking");
+    lista.innerHTML = "";
+    
+    if(ordenado.length > 0) {
+        document.getElementById("maiorOfensor").innerText = ordenado[0][0];
+        const maxVal = ordenado[0][1];
+
+        ordenado.forEach(([nome, qtd]) => {
+            const pct = Math.round((qtd / filtrados.length) * 100);
+            const width = (qtd / maxVal) * 100;
+            lista.innerHTML += `
+                <li class="ranking-item">
+                    <div style="display:flex; justify-content:space-between; font-weight:bold;">
+                        <span>${nome}</span>
+                        <span>${qtd} <small style="color:#777">(${pct}%)</small></span>
+                    </div>
+                    <div class="ranking-bar"><div class="ranking-fill" style="width:${width}%"></div></div>
+                </li>`;
+        });
+    } else {
+        lista.innerHTML = "<p>Sem dados.</p>";
+    }
+    document.getElementById("painelResultados").style.display = "block";
+    document.getElementById("totalMes").innerText = filtrados.length;
+}
+</script>
+</body>
+</html>

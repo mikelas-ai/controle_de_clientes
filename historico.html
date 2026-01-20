@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CRM | Histórico</title>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+    <style>
+        :root { --primary: #00ff88; --bg: #0a0a0a; --sidebar-bg: #050505; --card-bg: #141414; --input-bg: #1f1f1f; --text: #e0e0e0; --sidebar-width: 250px; }
+        body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', Roboto, sans-serif; margin: 0; display: flex; min-height: 100vh; }
+        
+        header { position: fixed; top: 0; left: 0; width: var(--sidebar-width); height: 80px; background: #000; border-right: 1px solid #222; display: flex; align-items: center; justify-content: center; z-index: 1001; font-weight: 800; color: #fff; }
+        nav { position: fixed; top: 80px; left: 0; width: var(--sidebar-width); height: 100%; background: var(--sidebar-bg); border-right: 1px solid #222; display: flex; flex-direction: column; padding-top: 20px; z-index: 1000; }
+        nav a { text-decoration: none; color: #777; padding: 18px 25px; font-size: 0.95rem; font-weight: 600; display: flex; align-items: center; gap: 15px; transition: 0.3s; border-left: 3px solid transparent; }
+        nav a:hover, nav a.active { color: #fff; background: linear-gradient(90deg, rgba(0,255,136,0.05) 0%, transparent 100%); padding-left: 35px; border-left-color: var(--primary); }
+        nav a i { font-style: normal; font-size: 1.1rem; }
+        
+        .container { margin-left: var(--sidebar-width); width: calc(100% - var(--sidebar-width)); padding: 40px 50px; }
+        .form-container { background: var(--card-bg); padding: 30px; border-radius: 12px; border: 1px solid #222; position: relative; }
+        
+        .search-results-container { margin-top: 5px; max-height: 250px; overflow-y: auto; border: 1px solid #333; border-radius: 6px; display: none; background: #0f0f0f; position: absolute; width: calc(100% - 60px); z-index: 50; }
+        .search-result-item { padding: 15px; border-bottom: 1px solid #222; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+        .search-result-item:hover { background: #222; }
+        
+        input, textarea, select { width: 100%; padding: 14px; background: var(--input-bg); color: #fff; border: 1px solid #333; border-radius: 8px; box-sizing: border-box; }
+        
+        .client-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 20px; border-bottom: 1px solid #222; padding-bottom: 20px; }
+        .info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; margin-top: 20px; color:#ccc; }
+        .status-tag { padding: 6px 15px; border-radius: 20px; font-weight: 800; font-size: 0.75rem; text-transform: uppercase; }
+        
+        .update-box { background: #1a1a1a; border: 1px solid #333; padding: 25px; border-radius: 12px; margin-top: 30px; }
+        .btn-action { background: var(--primary); color: #000; border: none; padding: 16px; font-weight: 800; border-radius: 8px; cursor: pointer; width: 100%; }
+        
+        .timeline-container { margin-top: 40px; border-left: 2px solid #333; padding-left: 20px; }
+        .timeline-card { background: #1f1f1f; padding: 20px; margin-bottom: 20px; border-radius: 8px; position: relative; border: 1px solid #2a2a2a; }
+        .timeline-card::before { content: ''; position: absolute; left: -27px; top: 25px; width: 12px; height: 12px; background: var(--primary); border-radius: 50%; }
+    </style>
+</head>
+<body>
+
+<header>CRM MASTER</header>
+<nav>
+    <a href="controle de clientes.HTML" class="active"><i>➕</i> Novo Cliente</a>
+    <a href="historico.html"><i>🔍</i> Histórico</a>
+    <a href="planilha.html"><i>📊</i> Relatórios</a>
+    <a href="relatorio em grafico.html" target="_blank" style="margin-top:10px; border-top:1px solid #222"><i>📋</i> Abrir Planilha ↗</a>
+    <a href="relatorios.html" target="_blank" style="margin-top:10px; border-top:1px solid #222"><i>📈</i> Abrir Gráfico ↗</a>
+</nav>
+
+<div class="container">
+    <h2>Histórico e Tratativas</h2>
+    
+    <div class="form-container">
+        <label style="color:var(--primary); font-weight:bold; margin-bottom:10px; display:block">PESQUISAR CLIENTE (NOME OU CPF)</label>
+        <input type="text" id="filtroNome" onkeyup="filtrarClientes()" placeholder="Digite para buscar..." autocomplete="off">
+        <div id="listaResultados" class="search-results-container"></div>
+        <input type="hidden" id="idClienteSelecionado">
+    </div>
+
+    <div id="fichaCliente" style="display:none; margin-top:20px">
+        <div class="form-container" style="border-top: 4px solid var(--primary);">
+            <div class="client-header">
+                <div><h2 id="viewNome" style="margin:0; font-size:1.8rem">Nome</h2><span id="viewCpf" style="color:#777">CPF</span></div>
+                <div id="badgeContainer"></div>
+            </div>
+            <div class="info-grid">
+                <div><label>Área:</label> <span id="viewArea">--</span></div>
+                <div><label>Abertura:</label> <span id="viewAbertura">--</span></div>
+                <div><label>Prazo:</label> <span id="viewPrazo">--</span></div>
+                <div><label>Contato:</label> <span id="viewContato">--</span></div>
+            </div>
+        </div>
+
+        <div class="update-box">
+            <label style="color:var(--primary); font-weight:bold; display:block; margin-bottom:10px">NOVA TRATATIVA</label>
+            <textarea id="novaTratativa" rows="3" placeholder="Descreva a ação..."></textarea>
+            <div style="display:flex; gap:10px; margin-top:10px">
+                <select id="novoStatus" style="flex:1">
+                    <option>Novo</option>
+                    <option>Em Tratativa</option>
+                    <option>Respondido/Finalizado</option>
+                </select>
+                <button class="btn-action" style="flex:0.5" onclick="salvarTratativa()">SALVAR</button>
+            </div>
+        </div>
+
+        <div id="timeline" class="timeline-container"></div>
+    </div>
+</div>
+
+<script>
+// --- COLE SUAS CREDENCIAIS AQUI ---
+const firebaseConfig = { apiKey: "SUA_API_KEY", authDomain: "SEU_DOMINIO", projectId: "SEU_PROJECT_ID" };
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
+let todosClientes = [];
+
+db.collection("crm_clientes").orderBy("dataAbertura", "desc").onSnapshot(snap => {
+    todosClientes = [];
+    snap.forEach(doc => { todosClientes.push({ id: doc.id, ...doc.data() }); });
+    
+    const urlParams = new URLSearchParams(window.location.search);
+    if(urlParams.get('id')) {
+        selecionarClientePesquisa(urlParams.get('id'));
+        window.history.replaceState({}, document.title, "historico.html");
+    } else {
+        const idAberto = document.getElementById("idClienteSelecionado").value;
+        if(idAberto) selecionarClientePesquisa(idAberto);
+    }
+});
+
+function filtrarClientes() {
+    const termo = document.getElementById("filtroNome").value.toLowerCase();
+    const container = document.getElementById("listaResultados");
+    container.innerHTML = "";
+    if (termo.length === 0) { container.style.display = "none"; return; }
+    
+    const encontrados = todosClientes.filter(c => c.nome.toLowerCase().includes(termo) || c.cpf.includes(termo));
+    container.style.display = "block";
+    
+    encontrados.forEach(c => {
+        const div = document.createElement("div");
+        div.className = "search-result-item";
+        div.innerHTML = `<strong>${c.nome}</strong> <span>${c.status}</span>`;
+        div.onclick = () => selecionarClientePesquisa(c.id);
+        container.appendChild(div);
+    });
+}
+
+function selecionarClientePesquisa(id) {
+    const c = todosClientes.find(x => x.id === id);
+    if(!c) return;
+
+    document.getElementById("filtroNome").value = "";
+    document.getElementById("listaResultados").style.display = "none";
+    document.getElementById("idClienteSelecionado").value = id;
+    document.getElementById("fichaCliente").style.display = "block";
+
+    document.getElementById("viewNome").innerText = c.nome;
+    document.getElementById("viewCpf").innerText = c.cpf;
+    document.getElementById("viewArea").innerText = c.area;
+    document.getElementById("viewAbertura").innerText = c.dataAbertura;
+    document.getElementById("viewPrazo").innerText = c.prazo;
+    document.getElementById("viewContato").innerText = c.contato;
+    document.getElementById("novoStatus").value = c.status;
+
+    const cores = { "Novo": "#ff4444", "Respondido/Finalizado": "#00ff88", "Em Tratativa": "#ffcc00" };
+    document.getElementById("badgeContainer").innerHTML = `<span class="status-tag" style="background:${cores[c.status]}; color:#000">${c.status}</span>`;
+
+    document.getElementById("timeline").innerHTML = c.historico ? c.historico.slice().reverse().map(h => `
+        <div class="timeline-card">
+            <span style="color:var(--primary); font-weight:bold">${h.data}</span>
+            <div style="color:#ddd; margin-top:5px">${h.texto}</div>
+        </div>
+    `).join('') : '';
+}
+
+async function salvarTratativa() {
+    const id = document.getElementById("idClienteSelecionado").value;
+    const txt = document.getElementById("novaTratativa").value;
+    if(!txt.trim()) return alert("Escreva a tratativa.");
+    
+    await db.collection("crm_clientes").doc(id).update({
+        status: document.getElementById("novoStatus").value,
+        historico: firebase.firestore.FieldValue.arrayUnion({ data: new Date().toLocaleString('pt-BR'), texto: txt })
+    });
+    document.getElementById("novaTratativa").value = "";
+    alert("Atualizado!");
+}
+</script>
+</body>
+</html>
